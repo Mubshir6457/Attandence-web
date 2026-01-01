@@ -199,19 +199,42 @@
         }
         
         /* Attendance Options */
-        .attendance-option {
+        .attendance-options {
+            display: flex;
+            gap: 10px;
+            margin-top: 15px;
+            flex-wrap: wrap;
+        }
+        
+        .attendance-btn {
+            flex: 1;
+            padding: 12px 15px;
+            border: 2px solid #e0e0e0;
+            border-radius: 10px;
             background: white;
-            padding: 20px;
-            border-radius: 15px;
-            text-align: center;
             cursor: pointer;
-            border: 2px solid transparent;
+            text-align: center;
+            font-weight: 600;
+            min-width: 80px;
             transition: all 0.3s;
         }
         
-        .attendance-option.selected {
+        .attendance-btn.active {
             border-color: #4CAF50;
             background: #e8f5e9;
+            color: #2E7D32;
+        }
+        
+        .attendance-btn.absent.active {
+            border-color: #f44336;
+            background: #ffebee;
+            color: #b71c1c;
+        }
+        
+        .attendance-btn.leave.active {
+            border-color: #FF9800;
+            background: #fff3e0;
+            color: #EF6C00;
         }
         
         /* Table */
@@ -260,6 +283,11 @@
         .badge-danger {
             background: #f8d7da;
             color: #721c24;
+        }
+        
+        .badge-warning {
+            background: #fff3cd;
+            color: #856404;
         }
         
         /* Stats */
@@ -345,7 +373,7 @@
             .header h1 { font-size: 24px; }
             .card { padding: 15px; }
             .card-title { font-size: 20px; }
-            .attendance-options { grid-template-columns: 1fr; }
+            .attendance-options { flex-direction: column; }
             .stats-grid { grid-template-columns: 1fr; }
             .student-stats { grid-template-columns: 1fr 1fr; }
             .fine-actions { flex-direction: column; }
@@ -407,6 +435,7 @@
                     <option value="">Quick Action</option>
                     <option value="allPresent">All Present</option>
                     <option value="allAbsent">All Absent</option>
+                    <option value="allLeave">All Leave</option>
                 </select>
             </div>
             
@@ -414,7 +443,7 @@
             
             <div style="display:flex; gap:10px; margin-top:20px;">
                 <button class="btn btn-danger" onclick="resetAttendance()">
-                    <i class="fas fa-undo"></i> Reset Attendance
+                    <i class="fas fa-undo"></i> Reset Today's Attendance
                 </button>
             </div>
         </div>
@@ -423,7 +452,7 @@
         <div id="finesTab" class="card" style="display:none;">
             <h2 class="card-title"><i class="fas fa-money-check-alt"></i> Fines Management</h2>
             
-            <div style="display:flex; gap:10px; margin-bottom:20px;">
+            <div style="display:flex; gap:10px; margin-bottom:20px; flex-wrap:wrap;">
                 <button class="btn btn-success btn-small" onclick="markAllFinesPaid()">
                     <i class="fas fa-check-circle"></i> Mark All Paid
                 </button>
@@ -459,9 +488,19 @@
                     <div class="stat-title">Absent Today</div>
                 </div>
                 <div class="stat-card">
+                    <i class="fas fa-umbrella-beach stat-icon" style="color:#9C27B0;"></i>
+                    <div class="stat-number" id="leaveToday">0</div>
+                    <div class="stat-title">Leave Today</div>
+                </div>
+                <div class="stat-card">
                     <i class="fas fa-money-bill-wave stat-icon" style="color:#FF9800;"></i>
                     <div class="stat-number" id="totalFines">Rs. 0</div>
                     <div class="stat-title">Total Fines</div>
+                </div>
+                <div class="stat-card">
+                    <i class="fas fa-calendar-alt stat-icon" style="color:#607D8B;"></i>
+                    <div class="stat-number" id="totalAbsentDays">0</div>
+                    <div class="stat-title">Total Absent Days</div>
                 </div>
             </div>
             
@@ -480,6 +519,7 @@
                             <th>Name</th>
                             <th>Date</th>
                             <th>Status</th>
+                            <th>Time</th>
                         </tr>
                     </thead>
                     <tbody></tbody>
@@ -578,17 +618,20 @@ function showMainTab(tab) {
 }
 
 function applyQuickAction(action) {
-    const checkboxes = document.querySelectorAll('.attendance-option input[type="checkbox"]');
-    
     if(action === 'allPresent') {
-        checkboxes.forEach(cb => {
-            cb.checked = true;
-            cb.closest('.attendance-option').classList.add('selected');
+        const presentButtons = document.querySelectorAll('.attendance-btn.present');
+        presentButtons.forEach(btn => {
+            btn.click();
         });
     } else if(action === 'allAbsent') {
-        checkboxes.forEach(cb => {
-            cb.checked = false;
-            cb.closest('.attendance-option').classList.remove('selected');
+        const absentButtons = document.querySelectorAll('.attendance-btn.absent');
+        absentButtons.forEach(btn => {
+            btn.click();
+        });
+    } else if(action === 'allLeave') {
+        const leaveButtons = document.querySelectorAll('.attendance-btn.leave');
+        leaveButtons.forEach(btn => {
+            btn.click();
         });
     }
     document.getElementById('quickAction').value = '';
@@ -652,28 +695,43 @@ function loadAttendanceView() {
             
             // Check if already marked today
             db.ref(`attendance/${today}`).once('value', attSnap => {
-                let isPresent = false;
+                let currentStatus = 'none';
+                let attKey = null;
+                
                 attSnap.forEach(dateAtt => {
-                    if(dateAtt.val()[studentId] && dateAtt.val()[studentId].present) {
-                        isPresent = true;
+                    const att = dateAtt.val();
+                    if(att[studentId]) {
+                        attKey = dateAtt.key;
+                        if(att[studentId].present === true) currentStatus = 'present';
+                        else if(att[studentId].present === false) currentStatus = 'absent';
+                        else if(att[studentId].leave === true) currentStatus = 'leave';
                     }
                 });
                 
                 html += `
-                    <div class="attendance-option ${isPresent ? 'selected' : ''} student-card" 
-                         onclick="toggleAttendance('${studentId}')"
-                         id="att_${studentId}">
+                    <div class="student-card" id="att_card_${studentId}">
                         <div class="student-header">
                             <div class="student-name">${s.name}</div>
+                            <div id="status_badge_${studentId}">
+                                ${currentStatus === 'present' ? '<span class="badge badge-success">Present</span>' : 
+                                  currentStatus === 'absent' ? '<span class="badge badge-danger">Absent</span>' : 
+                                  currentStatus === 'leave' ? '<span class="badge badge-warning">Leave</span>' : 
+                                  '<span style="color:#999;">Not Marked</span>'}
+                            </div>
                         </div>
-                        <div style="display:flex; align-items:center; gap:10px; margin-top:10px;">
-                            <input type="checkbox" 
-                                   class="attendance-checkbox" 
-                                   id="check_${studentId}"
-                                   onclick="toggleAttendance('${studentId}'); event.stopPropagation();"
-                                   ${isPresent ? 'checked' : ''}
-                                   style="transform:scale(1.5);">
-                            <label style="font-weight:500;">Mark as Present</label>
+                        <div class="attendance-options">
+                            <button class="attendance-btn present ${currentStatus === 'present' ? 'active' : ''}" 
+                                    onclick="markAttendance('${studentId}', 'present', '${attKey}')">
+                                <i class="fas fa-check"></i> Present
+                            </button>
+                            <button class="attendance-btn absent ${currentStatus === 'absent' ? 'active' : ''}" 
+                                    onclick="markAttendance('${studentId}', 'absent', '${attKey}')">
+                                <i class="fas fa-times"></i> Absent
+                            </button>
+                            <button class="attendance-btn leave ${currentStatus === 'leave' ? 'active' : ''}" 
+                                    onclick="markAttendance('${studentId}', 'leave', '${attKey}')">
+                                <i class="fas fa-umbrella-beach"></i> Leave
+                            </button>
                         </div>
                     </div>
                 `;
@@ -684,85 +742,137 @@ function loadAttendanceView() {
     });
 }
 
-function toggleAttendance(studentId) {
-    const checkbox = document.getElementById(`check_${studentId}`);
-    const option = document.getElementById(`att_${studentId}`);
+function markAttendance(studentId, status, existingKey) {
+    const today = new Date().toISOString().split('T')[0];
+    const studentName = document.querySelector(`#att_card_${studentId} .student-name`).textContent;
     
-    checkbox.checked = !checkbox.checked;
-    
-    if(checkbox.checked) {
-        option.classList.add('selected');
+    // Get previous status
+    let previousStatus = 'none';
+    if(existingKey) {
+        db.ref(`attendance/${today}/${existingKey}/${studentId}`).once('value', snapshot => {
+            if(snapshot.exists()) {
+                const att = snapshot.val();
+                if(att.present === true) previousStatus = 'present';
+                else if(att.present === false) previousStatus = 'absent';
+                else if(att.leave === true) previousStatus = 'leave';
+            }
+            saveAttendance(studentId, status, previousStatus, existingKey, today, studentName);
+        });
     } else {
-        option.classList.remove('selected');
+        saveAttendance(studentId, status, 'none', null, today, studentName);
     }
-    
-    // Auto-save attendance immediately when toggled
-    updateAttendance(studentId, checkbox.checked);
 }
 
-function updateAttendance(studentId, isPresent) {
-    const today = new Date().toISOString().split('T')[0];
+function saveAttendance(studentId, status, previousStatus, existingKey, today, studentName) {
+    // Prepare attendance data
+    let attendanceData = {};
+    if(status === 'present') {
+        attendanceData = {
+            present: true,
+            leave: false,
+            name: studentName,
+            timestamp: Date.now()
+        };
+    } else if(status === 'absent') {
+        attendanceData = {
+            present: false,
+            leave: false,
+            name: studentName,
+            timestamp: Date.now()
+        };
+    } else if(status === 'leave') {
+        attendanceData = {
+            present: null,
+            leave: true,
+            name: studentName,
+            timestamp: Date.now()
+        };
+    }
     
-    // Get current attendance for today
-    db.ref(`attendance/${today}`).once('value', snapshot => {
-        let attendanceData = {};
-        let found = false;
-        
-        // Check if student already has attendance record for today
-        snapshot.forEach(dateAtt => {
-            const att = dateAtt.val();
-            if(att[studentId]) {
-                found = true;
-                // Update existing record
-                const updates = {};
-                updates[`attendance/${today}/${dateAtt.key}/${studentId}/present`] = isPresent;
-                db.ref().update(updates);
+    // Save attendance
+    if(existingKey) {
+        // Update existing record
+        db.ref(`attendance/${today}/${existingKey}/${studentId}`).update(attendanceData);
+    } else {
+        // Create new record
+        const newAttendance = {};
+        newAttendance[studentId] = attendanceData;
+        db.ref(`attendance/${today}`).push().set(newAttendance);
+    }
+    
+    // Update fine based on status change
+    updateFineForStatusChange(studentId, status, previousStatus);
+    
+    // Update UI
+    updateAttendanceUI(studentId, status);
+}
+
+function updateFineForStatusChange(studentId, newStatus, previousStatus) {
+    // Only add fine if changing to absent from non-absent status
+    // Only remove fine if changing from absent to non-absent status
+    
+    if(newStatus === 'absent' && previousStatus !== 'absent') {
+        // Adding absent - ADD FINE
+        db.ref('settings/fineAmount').once('value', fineSnap => {
+            const fineAmount = fineSnap.val() || 10;
+            const updates = {};
+            updates[`students/${studentId}/totalAbsent`] = firebase.database.ServerValue.increment(1);
+            updates[`students/${studentId}/totalFine`] = firebase.database.ServerValue.increment(fineAmount);
+            updates[`students/${studentId}/finePaid`] = false;
+            db.ref().update(updates).then(() => {
+                loadReports();
+            });
+        });
+    } else if(newStatus !== 'absent' && previousStatus === 'absent') {
+        // Removing absent - REMOVE FINE (only if not already paid)
+        db.ref(`students/${studentId}`).once('value', studentSnap => {
+            if(studentSnap.exists()) {
+                const student = studentSnap.val();
+                if(!student.finePaid) {
+                    db.ref('settings/fineAmount').once('value', fineSnap => {
+                        const fineAmount = fineSnap.val() || 10;
+                        const updates = {};
+                        updates[`students/${studentId}/totalAbsent`] = Math.max(0, (student.totalAbsent || 0) - 1);
+                        updates[`students/${studentId}/totalFine`] = Math.max(0, (student.totalFine || 0) - fineAmount);
+                        db.ref().update(updates).then(() => {
+                            loadReports();
+                        });
+                    });
+                }
             }
         });
-        
-        // If no existing record, create new one
-        if(!found) {
-            attendanceData[studentId] = {
-                present: isPresent,
-                name: document.querySelector(`#att_${studentId} .student-name`).textContent,
-                timestamp: Date.now()
-            };
-            
-            const attendanceRef = db.ref(`attendance/${today}`).push();
-            attendanceRef.set(attendanceData);
-        }
-        
-        // Update fines if absent
-        if(!isPresent) {
-            db.ref('settings/fineAmount').once('value', fineSnap => {
-                const fineAmount = fineSnap.val() || 10;
-                const updates = {};
-                updates[`students/${studentId}/totalAbsent`] = firebase.database.ServerValue.increment(1);
-                updates[`students/${studentId}/totalFine`] = firebase.database.ServerValue.increment(fineAmount);
-                updates[`students/${studentId}/finePaid`] = false;
-                db.ref().update(updates).then(() => {
-                    loadReports();
-                });
-            });
-        } else {
-            loadReports();
-        }
+    } else {
+        loadReports();
+    }
+}
+
+function updateAttendanceUI(studentId, status) {
+    // Update buttons
+    const card = document.getElementById(`att_card_${studentId}`);
+    card.querySelectorAll('.attendance-btn').forEach(btn => {
+        btn.classList.remove('active');
     });
+    
+    if(status === 'present') {
+        card.querySelector('.attendance-btn.present').classList.add('active');
+        document.getElementById(`status_badge_${studentId}`).innerHTML = '<span class="badge badge-success">Present</span>';
+    } else if(status === 'absent') {
+        card.querySelector('.attendance-btn.absent').classList.add('active');
+        document.getElementById(`status_badge_${studentId}`).innerHTML = '<span class="badge badge-danger">Absent</span>';
+    } else if(status === 'leave') {
+        card.querySelector('.attendance-btn.leave').classList.add('active');
+        document.getElementById(`status_badge_${studentId}`).innerHTML = '<span class="badge badge-warning">Leave</span>';
+    }
 }
 
 function resetAttendance() {
     if(confirm("Reset today's attendance for all students?")) {
         const today = new Date().toISOString().split('T')[0];
         
-        // Uncheck all checkboxes
-        document.querySelectorAll('.attendance-option input[type="checkbox"]').forEach(cb => {
-            cb.checked = false;
-            cb.closest('.attendance-option').classList.remove('selected');
-        });
-        
         // Delete today's attendance from database
         db.ref(`attendance/${today}`).remove().then(() => {
             showAlert("Today's attendance reset!", "success");
+            loadAttendanceView();
             loadReports();
         });
     }
@@ -829,6 +939,7 @@ function updateFinePayment(studentId, isPaid) {
     }).then(() => {
         document.getElementById(`status_${studentId}`).textContent = isPaid ? 'Paid' : 'Unpaid';
         showAlert("Fine status updated!", "success");
+        loadFinesView();
         loadReports();
     });
 }
@@ -899,30 +1010,37 @@ function loadReports() {
     db.ref('students').once('value', snapshot => {
         if(!snapshot.exists()) return;
         
-        let total = 0, present = 0, absent = 0, totalFines = 0;
+        let total = 0, present = 0, absent = 0, leave = 0, totalFines = 0, totalAbsentDays = 0;
         
         snapshot.forEach(child => {
             const s = child.val();
             total++;
             totalFines += s.totalFine || 0;
+            totalAbsentDays += s.totalAbsent || 0;
             
             const today = new Date().toISOString().split('T')[0];
             db.ref(`attendance/${today}`).once('value', attSnap => {
-                let isPresentToday = false;
+                let statusToday = 'none';
                 attSnap.forEach(dateAtt => {
-                    if(dateAtt.val()[child.key] && dateAtt.val()[child.key].present) {
-                        isPresentToday = true;
+                    const att = dateAtt.val();
+                    if(att[child.key]) {
+                        if(att[child.key].present === true) statusToday = 'present';
+                        else if(att[child.key].present === false) statusToday = 'absent';
+                        else if(att[child.key].leave === true) statusToday = 'leave';
                     }
                 });
                 
-                if(isPresentToday) present++;
-                else absent++;
+                if(statusToday === 'present') present++;
+                else if(statusToday === 'absent') absent++;
+                else if(statusToday === 'leave') leave++;
                 
                 // Update display
                 document.getElementById('totalStudents').textContent = total;
                 document.getElementById('presentToday').textContent = present;
                 document.getElementById('absentToday').textContent = absent;
+                document.getElementById('leaveToday').textContent = leave;
                 document.getElementById('totalFines').textContent = `Rs. ${totalFines}`;
+                document.getElementById('totalAbsentDays').textContent = totalAbsentDays;
             });
         });
     });
@@ -942,7 +1060,7 @@ function loadAttendanceHistory() {
         tableBody.innerHTML = '';
         
         if(!snapshot.exists()) {
-            tableBody.innerHTML = '<tr><td colspan="3" style="text-align:center; padding:20px;">No attendance records for this date</td></tr>';
+            tableBody.innerHTML = '<tr><td colspan="4" style="text-align:center; padding:20px;">No attendance records for this date</td></tr>';
             return;
         }
         
@@ -953,13 +1071,27 @@ function loadAttendanceHistory() {
                 
                 const row = document.createElement('tr');
                 
-                const status = att.present ? 'Present' : 'Absent';
-                const statusBadge = att.present ? 'badge-success' : 'badge-danger';
+                let status = 'Unknown';
+                let statusBadge = '';
+                
+                if(att.present === true) {
+                    status = 'Present';
+                    statusBadge = 'badge-success';
+                } else if(att.present === false) {
+                    status = 'Absent';
+                    statusBadge = 'badge-danger';
+                } else if(att.leave === true) {
+                    status = 'Leave';
+                    statusBadge = 'badge-warning';
+                }
+                
+                const time = new Date(att.timestamp).toLocaleTimeString([], {hour: '2-digit', minute:'2-digit'});
                 
                 row.innerHTML = `
                     <td>${att.name}</td>
                     <td>${new Date(att.timestamp).toLocaleDateString()}</td>
                     <td><span class="badge ${statusBadge}">${status}</span></td>
+                    <td>${time}</td>
                 `;
                 
                 tableBody.appendChild(row);
