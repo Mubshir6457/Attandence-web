@@ -456,11 +456,14 @@
                 <button class="btn btn-success btn-small" onclick="markAllFinesPaid()">
                     <i class="fas fa-check-circle"></i> Mark All Paid
                 </button>
-                <button class="btn btn-danger btn-small" onclick="resetAllFines()">
-                    <i class="fas fa-undo"></i> Reset All Fines
+                <button class="btn btn-danger btn-small" onclick="resetAllCurrentFines()">
+                    <i class="fas fa-undo"></i> Reset Current Fines
                 </button>
                 <button class="btn btn-warning btn-small" onclick="resetAllAttendance()">
                     <i class="fas fa-trash"></i> Reset All Attendance
+                </button>
+                <button class="btn btn-danger btn-small" onclick="resetAllPreviousFines()">
+                    <i class="fas fa-history"></i> Reset Previous Fines
                 </button>
             </div>
             
@@ -495,7 +498,7 @@
                 <div class="stat-card">
                     <i class="fas fa-money-bill-wave stat-icon" style="color:#FF9800;"></i>
                     <div class="stat-number" id="totalFines">Rs. 0</div>
-                    <div class="stat-title">Total Fines</div>
+                    <div class="stat-title">Total Fines (All)</div>
                 </div>
                 <div class="stat-card">
                     <i class="fas fa-calendar-alt stat-icon" style="color:#607D8B;"></i>
@@ -581,21 +584,69 @@ try {
     console.error("Firebase error:", e);
 }
 
-// Initialize with preloaded students
+// Initialize with preloaded students - NEW STRUCTURE WITH previousFine AND currentFine
 function initializeStudents() {
     db.ref('students').once('value', snapshot => {
         if(!snapshot.exists()) {
             // Preload sample students - ALL TOGETHER
             const students = {
-                's1': { name: "Ahmed Raza", totalAbsent: 0, totalFine: 0, finePaid: false },
-                's2': { name: "Fatima Ali", totalAbsent: 0, totalFine: 0, finePaid: false },
-                's3': { name: "Mohammad Hassan", totalAbsent: 0, totalFine: 0, finePaid: false },
-                's4': { name: "Ayesha Khan", totalAbsent: 0, totalFine: 0, finePaid: false },
-                's5': { name: "Usman Siddiqui", totalAbsent: 0, totalFine: 0, finePaid: false },
-                's6': { name: "Zainab Ahmed", totalAbsent: 0, totalFine: 0, finePaid: false }
+                's1': { 
+                    name: "Ahmed Raza", 
+                    totalAbsent: 0, 
+                    previousFine: 0,
+                    currentFine: 0,
+                    finePaid: false 
+                },
+                's2': { 
+                    name: "Fatima Ali", 
+                    totalAbsent: 0, 
+                    previousFine: 0,
+                    currentFine: 0,
+                    finePaid: false 
+                },
+                's3': { 
+                    name: "Mohammad Hassan", 
+                    totalAbsent: 0, 
+                    previousFine: 0,
+                    currentFine: 0,
+                    finePaid: false 
+                },
+                's4': { 
+                    name: "Ayesha Khan", 
+                    totalAbsent: 0, 
+                    previousFine: 0,
+                    currentFine: 0,
+                    finePaid: false 
+                },
+                's5': { 
+                    name: "Usman Siddiqui", 
+                    totalAbsent: 0, 
+                    previousFine: 0,
+                    currentFine: 0,
+                    finePaid: false 
+                },
+                's6': { 
+                    name: "Zainab Ahmed", 
+                    totalAbsent: 0, 
+                    previousFine: 0,
+                    currentFine: 0,
+                    finePaid: false 
+                }
             };
             
             db.ref('students').set(students);
+        } else {
+            // Migrate existing data to new structure
+            snapshot.forEach(child => {
+                const s = child.val();
+                if (s.previousFine === undefined) {
+                    // If previousFine doesn't exist, set it from totalFine
+                    db.ref(`students/${child.key}`).update({
+                        previousFine: s.totalFine || 0,
+                        currentFine: 0
+                    });
+                }
+            });
         }
     });
 }
@@ -800,7 +851,7 @@ function saveAttendance(studentId, status, previousStatus, existingKey, today, s
         db.ref(`attendance/${today}`).push().set(newAttendance);
     }
     
-    // Update fine based on status change
+    // Update fine based on status change - NEW LOGIC
     updateFineForStatusChange(studentId, status, previousStatus);
     
     // Update UI
@@ -812,19 +863,19 @@ function updateFineForStatusChange(studentId, newStatus, previousStatus) {
     // Only remove fine if changing from absent to non-absent status
     
     if(newStatus === 'absent' && previousStatus !== 'absent') {
-        // Adding absent - ADD FINE
+        // Adding absent - ADD TO CURRENT FINE
         db.ref('settings/fineAmount').once('value', fineSnap => {
             const fineAmount = fineSnap.val() || 10;
             const updates = {};
             updates[`students/${studentId}/totalAbsent`] = firebase.database.ServerValue.increment(1);
-            updates[`students/${studentId}/totalFine`] = firebase.database.ServerValue.increment(fineAmount);
+            updates[`students/${studentId}/currentFine`] = firebase.database.ServerValue.increment(fineAmount);
             updates[`students/${studentId}/finePaid`] = false;
             db.ref().update(updates).then(() => {
                 loadReports();
             });
         });
     } else if(newStatus !== 'absent' && previousStatus === 'absent') {
-        // Removing absent - REMOVE FINE (only if not already paid)
+        // Removing absent - REMOVE FROM CURRENT FINE (only if not already paid)
         db.ref(`students/${studentId}`).once('value', studentSnap => {
             if(studentSnap.exists()) {
                 const student = studentSnap.val();
@@ -833,7 +884,7 @@ function updateFineForStatusChange(studentId, newStatus, previousStatus) {
                         const fineAmount = fineSnap.val() || 10;
                         const updates = {};
                         updates[`students/${studentId}/totalAbsent`] = Math.max(0, (student.totalAbsent || 0) - 1);
-                        updates[`students/${studentId}/totalFine`] = Math.max(0, (student.totalFine || 0) - fineAmount);
+                        updates[`students/${studentId}/currentFine`] = Math.max(0, (student.currentFine || 0) - fineAmount);
                         db.ref().update(updates).then(() => {
                             loadReports();
                         });
@@ -878,7 +929,7 @@ function resetAttendance() {
     }
 }
 
-// Fines Management - ALL STUDENTS
+// Fines Management - ALL STUDENTS - UPDATED FOR PREVIOUS AND CURRENT FINE
 function loadFinesView() {
     db.ref('students').once('value', snapshot => {
         const container = document.getElementById('finesList');
@@ -893,10 +944,16 @@ function loadFinesView() {
             const s = child.val();
             const studentId = child.key;
             
+            // Calculate total fine
+            const totalFine = (s.previousFine || 0) + (s.currentFine || 0);
+            
             html += `
                 <div class="student-card">
                     <div class="student-header">
                         <div class="student-name">${s.name}</div>
+                        <div style="font-weight:600; color:#2196F3;">
+                            Total: Rs. ${totalFine}
+                        </div>
                     </div>
                     <div class="student-stats">
                         <div class="stat-item">
@@ -904,12 +961,12 @@ function loadFinesView() {
                             <div class="stat-value">${s.totalAbsent || 0}</div>
                         </div>
                         <div class="stat-item">
-                            <div class="stat-label">Total Fine</div>
-                            <div class="stat-value">Rs. ${s.totalFine || 0}</div>
+                            <div class="stat-label">Previous Fine</div>
+                            <div class="stat-value">Rs. ${s.previousFine || 0}</div>
                         </div>
                         <div class="stat-item">
-                            <div class="stat-label">Status</div>
-                            <div class="stat-value" id="status_${studentId}">${s.finePaid ? 'Paid' : 'Unpaid'}</div>
+                            <div class="stat-label">Current Fine</div>
+                            <div class="stat-value">Rs. ${s.currentFine || 0}</div>
                         </div>
                     </div>
                     <div class="fine-actions">
@@ -922,7 +979,7 @@ function loadFinesView() {
                             <span style="font-weight:500;">Fine Paid</span>
                         </label>
                         <button class="btn btn-danger btn-small" onclick="resetStudentFine('${studentId}')">
-                            <i class="fas fa-times"></i> Reset Fine
+                            <i class="fas fa-times"></i> Reset Current Fine
                         </button>
                     </div>
                 </div>
@@ -932,49 +989,99 @@ function loadFinesView() {
     });
 }
 
+// UPDATED: When marking fine as paid, move currentFine to previousFine
 function updateFinePayment(studentId, isPaid) {
-    db.ref(`students/${studentId}`).update({
-        finePaid: isPaid,
-        ...(isPaid && { totalFine: 0, totalAbsent: 0 })
-    }).then(() => {
-        document.getElementById(`status_${studentId}`).textContent = isPaid ? 'Paid' : 'Unpaid';
-        showAlert("Fine status updated!", "success");
-        loadFinesView();
-        loadReports();
+    db.ref(`students/${studentId}`).once('value', snapshot => {
+        if(snapshot.exists()) {
+            const student = snapshot.val();
+            const currentFine = student.currentFine || 0;
+            
+            if(isPaid) {
+                // Move currentFine to previousFine and reset currentFine
+                const updates = {
+                    finePaid: true,
+                    previousFine: (student.previousFine || 0) + currentFine,
+                    currentFine: 0,
+                    totalAbsent: 0
+                };
+                
+                db.ref(`students/${studentId}`).update(updates).then(() => {
+                    showAlert("Fine marked as paid! Current fine moved to previous.", "success");
+                    loadFinesView();
+                    loadReports();
+                });
+            } else {
+                // Just update the paid status
+                db.ref(`students/${studentId}`).update({
+                    finePaid: false
+                }).then(() => {
+                    showAlert("Fine status updated!", "success");
+                    loadFinesView();
+                    loadReports();
+                });
+            }
+        }
     });
 }
 
+// UPDATED: Mark all fines as paid
 function markAllFinesPaid() {
-    db.ref('students').once('value', snapshot => {
-        let updates = {};
-        
-        snapshot.forEach(child => {
-            updates[`students/${child.key}/finePaid`] = true;
-            updates[`students/${child.key}/totalFine`] = 0;
-            updates[`students/${child.key}/totalAbsent`] = 0;
-        });
-        
-        db.ref().update(updates).then(() => {
-            showAlert("All fines marked as paid!", "success");
-            loadFinesView();
-            loadReports();
-        });
-    });
-}
-
-function resetAllFines() {
-    if(confirm("Reset ALL fines for all students?")) {
+    if(confirm("Mark ALL current fines as paid? This will move all current fines to previous fines.")) {
         db.ref('students').once('value', snapshot => {
             let updates = {};
             
             snapshot.forEach(child => {
-                updates[`students/${child.key}/totalFine`] = 0;
+                const student = child.val();
+                const currentFine = student.currentFine || 0;
+                
+                updates[`students/${child.key}/finePaid`] = true;
+                updates[`students/${child.key}/previousFine`] = (student.previousFine || 0) + currentFine;
+                updates[`students/${child.key}/currentFine`] = 0;
+                updates[`students/${child.key}/totalAbsent`] = 0;
+            });
+            
+            db.ref().update(updates).then(() => {
+                showAlert("All current fines marked as paid!", "success");
+                loadFinesView();
+                loadReports();
+            });
+        });
+    }
+}
+
+// Reset only current fines
+function resetAllCurrentFines() {
+    if(confirm("Reset ALL current fines for all students?")) {
+        db.ref('students').once('value', snapshot => {
+            let updates = {};
+            
+            snapshot.forEach(child => {
+                updates[`students/${child.key}/currentFine`] = 0;
                 updates[`students/${child.key}/totalAbsent`] = 0;
                 updates[`students/${child.key}/finePaid`] = false;
             });
             
             db.ref().update(updates).then(() => {
-                showAlert("All fines reset to zero!", "success");
+                showAlert("All current fines reset to zero!", "success");
+                loadFinesView();
+                loadReports();
+            });
+        });
+    }
+}
+
+// Reset previous fines
+function resetAllPreviousFines() {
+    if(confirm("Reset ALL previous fines for all students?")) {
+        db.ref('students').once('value', snapshot => {
+            let updates = {};
+            
+            snapshot.forEach(child => {
+                updates[`students/${child.key}/previousFine`] = 0;
+            });
+            
+            db.ref().update(updates).then(() => {
+                showAlert("All previous fines reset to zero!", "success");
                 loadFinesView();
                 loadReports();
             });
@@ -992,20 +1099,20 @@ function resetAllAttendance() {
 }
 
 function resetStudentFine(studentId) {
-    if(confirm("Reset fine for this student?")) {
+    if(confirm("Reset current fine for this student?")) {
         db.ref(`students/${studentId}`).update({
-            totalFine: 0,
+            currentFine: 0,
             totalAbsent: 0,
             finePaid: false
         }).then(() => {
-            showAlert("Student fine reset!", "success");
+            showAlert("Student current fine reset!", "success");
             loadFinesView();
             loadReports();
         });
     }
 }
 
-// Reports
+// Reports - UPDATED FOR TOTAL FINE CALCULATION
 function loadReports() {
     db.ref('students').once('value', snapshot => {
         if(!snapshot.exists()) return;
@@ -1015,7 +1122,11 @@ function loadReports() {
         snapshot.forEach(child => {
             const s = child.val();
             total++;
-            totalFines += s.totalFine || 0;
+            
+            // Calculate total fine (previous + current)
+            const studentTotalFine = (s.previousFine || 0) + (s.currentFine || 0);
+            totalFines += studentTotalFine;
+            
             totalAbsentDays += s.totalAbsent || 0;
             
             const today = new Date().toISOString().split('T')[0];
